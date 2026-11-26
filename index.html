@@ -1,18 +1,340 @@
 <!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Document</title>
-    <link
-      href="https://cdn.jsdelivr.net/npm/basiclightbox@5.0.4/dist/basicLightbox.min.css"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="./css/styles.css" />
-  </head>
-  <body>
-    <ul class="gallery"></ul>
-    <script src="./js/gallery.js" type="module"></script>
-    <script src="https://cdn.jsdelivr.net/npm/basiclightbox@5.0.4/dist/basicLightbox.min.js"></script>
-  </body>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <title>Генератор персоналізованої книги</title>
+  <script src="https://cloudflare.com"></script>
+  <link href="https://googleapis.com" rel="stylesheet">
+  
+  <style>
+    body {
+      font-family: 'Nunito', sans-serif;
+      background-color: #eef2f5;
+      padding: 20px;
+      display: flex;
+      gap: 30px;
+      flex-wrap: wrap;
+      margin: 0;
+    }
+
+    /* Панель керування зліва */
+    .controls {
+      background: white;
+      padding: 25px;
+      border-radius: 14px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+      width: 330px;
+      height: fit-content;
+      position: sticky;
+      top: 20px;
+    }
+    .controls h2 { margin-top: 0; font-size: 20px; color: #222; }
+    .form-group { margin-bottom: 15px; }
+    label { display: block; margin-bottom: 5px; font-weight: 800; font-size: 14px; color: #444; }
+    input, select, button {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      box-sizing: border-box;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .file-input {
+      background: #f8f9fa;
+      padding: 8px;
+      cursor: pointer;
+    }
+    button {
+      background-color: #ff6b00;
+      color: white;
+      border: none;
+      font-weight: 800;
+      cursor: pointer;
+      margin-top: 10px;
+      transition: 0.2s;
+    }
+    button:hover { background-color: #e65c00; }
+
+    /* Контейнер усіх сторінок книги */
+    #book-container {
+      display: flex;
+      flex-direction: column;
+      gap: 25px;
+    }
+
+    /* Формат сторінки 206x206 мм (200x200 мм + 3 мм вильоти під обріз для друкарні) */
+    .book-page {
+      width: 206mm;
+      height: 206mm;
+      position: relative;
+      background-color: #fff;
+      box-shadow: 0 5px 15px rgba(0,0,0,0.15);
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+
+    .page-bg {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover;
+      z-index: 1;
+    }
+
+    .page-character {
+      position: absolute;
+      z-index: 2;
+    }
+
+    /* Стилі обкладинки */
+    .cover-title-box {
+      position: relative;
+      z-index: 3;
+      text-align: center;
+      padding: 16mm 15mm 0 15mm;
+    }
+    .cover-name {
+      font-size: 46pt;
+      font-weight: 800;
+      color: #ffd700;
+      text-shadow: 2px 3px 0px #5c2d00, -1px -1px 0px #5c2d00, 0 5px 15px rgba(0,0,0,0.6);
+      line-height: 1.1;
+    }
+    .cover-subtitle {
+      font-size: 21pt;
+      font-weight: 800;
+      color: #ffffff;
+      text-shadow: 2px 2px 0px #1a3a5c, 0 4px 10px rgba(0,0,0,0.7);
+      margin-top: 5px;
+    }
+
+    /* Стилі тексту на внутрішніх сторінках */
+    .page-text {
+      position: relative;
+      z-index: 3;
+      background: rgba(255, 255, 255, 0.92);
+      margin: 16mm;
+      padding: 15px 22px;
+      border-radius: 16px;
+      font-size: 16.5pt;
+      line-height: 1.45;
+      color: #222;
+      max-width: 118mm;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+    }
+    .page-number {
+      position: absolute;
+      bottom: 8mm;
+      right: 12mm;
+      z-index: 3;
+      background: rgba(255, 255, 255, 0.8);
+      padding: 2px 10px;
+      border-radius: 10px;
+      font-size: 11pt;
+      font-weight: 800;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ПАНЕЛЬ КЕРУВАННЯ -->
+  <div class="controls">
+    <h2>Параметри книги</h2>
+    
+    <div class="form-group">
+      <label>Ім'я дитини:</label>
+      <input type="text" id="childName" value="Софійка" oninput="renderBook()">
+    </div>
+
+    <div class="form-group">
+      <label>Стать дитини:</label>
+      <select id="gender" onchange="renderBook()">
+        <option value="girl">Дівчинка</option>
+        <option value="boy">Хлопчик</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label>Вірний друг / іграшка:</label>
+      <input type="text" id="friendName" value="песик Бакс" oninput="renderBook()">
+    </div>
+
+    <div class="form-group">
+      <label>Завантажити героя (PNG без фону):</label>
+      <input type="file" class="file-input" id="heroUpload" accept="image/*" onchange="handleImageUpload(event)">
+    </div>
+
+    <button onclick="downloadPDF()">Зберегти PDF для друку</button>
+  </div>
+
+  <!-- КОНТЕЙНЕР ДЛЯ СТОРІНОК КНИГИ -->
+  <div id="book-container"></div>
+
+  <script>
+    // Поточний шлях до картинки героя (за замовчуванням бере з папки image)
+    let currentHeroSrc = 'image/girl.png';
+
+    // Функція завантаження фото героя з комп'ютера без перезавантаження сторінки
+    function handleImageUpload(event) {
+      const file = event.target.files.item(0);
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        currentHeroSrc = e.target.result;
+        renderBook();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // СЦЕНАРІЙ КАЗКИ НА 12 СТОРІНОК + ОБКЛАДИНКА
+    function getStoryData(name, friend, isBoy) {
+      const g = {
+        brave: isBoy ? 'сміливий' : 'смілива',
+        curious: isBoy ? 'допитливий' : 'допитлива',
+        woke: isBoy ? 'прокинувся' : 'прокинулася',
+        found: isBoy ? 'знайшов' : 'знайшла',
+        opened: isBoy ? 'відкрив' : 'відкрила',
+        gotOut: isBoy ? 'дістав' : 'дістала',
+        decided: isBoy ? 'вирішив' : 'вирішила',
+        stepped: isBoy ? 'ступив' : 'ступила',
+        raised: isBoy ? 'підняв' : 'підняла',
+        smiled: isBoy ? 'усміхнувся' : 'усміхнулася',
+        helped: isBoy ? 'допоміг' : 'допомогла',
+        guessed: isBoy ? 'відгадав' : 'відгадала',
+        reached: isBoy ? 'дістався' : 'дісталася',
+        understood: isBoy ? 'зрозумів' : 'зрозуміла',
+        returned: isBoy ? 'повернувся' : 'повернулася'
+      };
+
+      const pagesList = new Array(
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 12mm; right: 22mm; width: 68mm;",
+          text: `Одного сонячного ранку ${g.curious} ${name} ${g.woke} раніше за всіх. За вікном шумів теплий вітер, ніби кликав у неймовірну подорож.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 14mm; left: 22mm; width: 68mm;",
+          text: `На порозі будинку ${name} ${g.found} стару скляну пляшку з золотим корком. Поруч уже радісно стрибав вірний друг — ${friend}.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 12mm; right: 25mm; width: 70mm;",
+          text: `Обережно ${name} ${g.opened} пляшку і ${g.gotOut} звідти згорток. Це була справжня карта, яка вела до Острова Загубленого Скарбу!`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 15mm; left: 25mm; width: 66mm;",
+          text: `«Ми обов'язково знайдемо цей скарб!» — твердо ${g.decided} ${name}. Взявши рюкзак та підзорну трубу, мандрівники вирушили до берега.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 12mm; right: 20mm; width: 70mm;",
+          text: `Біля причалу на них чекав білосніжний вітрильник. ${name} ${g.stepped} на палубу, ${g.raised} вітрила, і корабель поплив по бірюзових хвилях.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 14mm; left: 20mm; width: 68mm;",
+          text: `Раптом із води виринули веселі дельфіни. ${name} щиро ${g.smiled} новим знайомим, а дельфіни показали найбезпечніший шлях крізь рифи.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 12mm; right: 24mm; width: 68mm;",
+          text: `Нарешті попереду з'явився таємничий острів із високими водоспадами та золотими пальмами. На березі мандрівників зустрів різнокольоровий папуга.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 15mm; left: 24mm; width: 66mm;",
+          text: `Папуга загадав хитру загадку про зірки та океан. Але ${g.brave} ${name} легко її ${g.guessed}, і птах вказав стежку вглиб джунглів.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 12mm; right: 22mm; width: 70mm;",
+          text: `Дорогою ${name} ${g.helped} маленькій черепашці перебратися через великий корінь. За доброту черепашка подарувала чарівний ключик.`
+        },
+                {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 14mm; left: 22mm; width: 68mm;",
+          text: `У Печері Сяючих Кристалів ${name} ${g.reached} старовинної дерев'яної скрині. Ключик ідеально підійшов до замка!`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 12mm; right: 25mm; width: 70mm;",
+          text: `Усередині сяяв чарівний Компас Сміливості. У ту мить ${name} ${g.understood}, що головний скарб — це дружба, доброта та віра у власні сили.`
+        },
+        {
+          bg: "image/forest.jpg",
+          charStyle: "bottom: 14mm; left: 25mm; width: 68mm;",
+          text: `Із новим компасом ${name} та ${friend} щасливо ${g.returned} додому, знаючи, що попереду на них чекає ще безліч дивовижних пригод!`
+        }
+      );
+
+      return {
+        subtitle: "і таємниця загубленого скарбу",
+        coverBg: "image/forest.jpg",
+        pages: pagesList
+      };
+    }
+
+    // Функція побудови всієї книги на екрані
+    function renderBook() {
+      const name = document.getElementById('childName').value || 'Герой';
+      const friend = document.getElementById('friendName').value || 'вірний друг';
+      const isBoy = document.getElementById('gender').value === 'boy';
+      
+      const story = getStoryData(name, friend, isBoy);
+      const container = document.getElementById('book-container');
+      
+      // 1. Формуємо HTML для Обкладинки
+      let html = `
+        <div class="book-page">
+          <img class="page-bg" src="${story.coverBg}" alt="Обкладинка">
+          <img class="page-character" src="${currentHeroSrc}" style="bottom: 12mm; left: 45mm; width: 75mm;">
+          <div class="cover-title-box">
+            <div class="cover-name">${name}</div>
+            <div class="cover-subtitle">${story.subtitle}</div>
+          </div>
+        </div>
+      `;
+
+      // 2. Формуємо HTML для всіх 12 сторінок казки
+      story.pages.forEach((page, index) => {
+        html += `
+          <div class="book-page">
+            <img class="page-bg" src="${page.bg}" alt="Сторінка ${index + 1}">
+            <img class="page-character" src="${currentHeroSrc}" style="${page.charStyle}">
+            <div class="page-text">${page.text}</div>
+            <div class="page-number">${index + 1}</div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = html;
+    }
+
+    // Генерація PDF для друкарні (розмір 206x206 мм)
+    function downloadPDF() {
+      const element = document.getElementById('book-container');
+      const name = document.getElementById('childName').value || 'Kazka';
+      const pageSize = new Array(206, 206);
+      
+      const options = {
+        margin: 0,
+        filename: `Казка_${name}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'mm', format: pageSize, orientation: 'portrait' }
+      };
+
+      html2pdf().set(options).from(element).save();
+    }
+
+    // Запускаємо рендер при відкритті сторінки
+    renderBook();
+  </script>
+
+</body>
 </html>
